@@ -4,12 +4,14 @@
 
 **Stack:** Elixir
 
-**Status:** v0.3.0 development checkpoint (2020-01-30)
+**Status:** v0.5.0 development checkpoint (2020-07-16)
 
 ## Recent checkpoints
 - v0.1.0 (2020-01-15): Bootstrap Mix escript skeleton and CLI argument handling
 - v0.2.0 (2020-01-20): polish Parse singular PO entries and quoted msgstr values implementation notes in DEVLOG
 - v0.3.0 (2020-01-30): clarify Parse singular PO entries and quoted msgstr values implementation notes in DEVLOG
+- v0.4.0 (2020-07-13): Parse singular PO entries and quoted msgstr values
+- v0.5.0 (2020-07-16): capture Decode PO escapes and append quoted continuation lines implementation notes in DEVLOG
 
 ## Next milestone
-- v0.4.0: Parse singular PO entries and quoted msgstr values
+- v0.6.0: Decode PO escapes and append quoted continuation lines
