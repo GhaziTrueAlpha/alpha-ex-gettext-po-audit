@@ -22,6 +22,28 @@ defmodule PoAudit do
   defp parse_line("", _idx, st), do: flush_entry(st)
   defp parse_line("#" <> _, _idx, st), do: st
 
+  defp parse_line("\"" <> _ = line, idx, st) do
+    case decode_quoted(line) do
+      {:ok, text} ->
+        cond do
+          st.current == nil or st.last_field == nil ->
+            add_error(st, idx, "continuation line without a preceding directive")
+
+          st.last_field == :msgid ->
+            %{st | current: %{st.current | msgid: st.current.msgid <> text}}
+
+          st.last_field == :msgstr ->
+            %{st | current: %{st.current | msgstr: (st.current.msgstr || "") <> text}}
+
+          true ->
+            add_error(st, idx, "continuation line has no target field")
+        end
+
+      {:error, reason} ->
+        %{add_error(st, idx, reason) | last_field: nil}
+    end
+  end
+
   defp parse_line(line, idx, st) do
     cond do
       String.starts_with?(line, "msgid ") ->
@@ -30,24 +52,24 @@ defmodule PoAudit do
         case decode_quoted(after_prefix(line, "msgid ")) do
           {:ok, value} ->
             current = st.current || blank_entry(idx)
-            %{st | current: %{current | msgid: value, has_msgid: true, line: idx}}
+            %{st | current: %{current | msgid: value, has_msgid: true, line: idx}, last_field: :msgid}
 
           {:error, reason} ->
-            add_error(st, idx, reason)
+            %{add_error(st, idx, reason) | last_field: nil}
         end
 
       String.starts_with?(line, "msgstr ") ->
         case decode_quoted(after_prefix(line, "msgstr ")) do
           {:ok, value} ->
             current = st.current || blank_entry(idx)
-            %{st | current: %{current | msgstr: value}}
+            %{st | current: %{current | msgstr: value}, last_field: :msgstr}
 
           {:error, reason} ->
-            add_error(st, idx, reason)
+            %{add_error(st, idx, reason) | last_field: nil}
         end
 
       true ->
-        add_error(st, idx, "unrecognized directive: " <> line)
+        %{add_error(st, idx, "unrecognized directive: " <> line) | last_field: nil}
     end
   end
 
@@ -78,10 +100,26 @@ defmodule PoAudit do
   defp decode_quoted(raw) do
     value = String.trim(raw)
 
-    if String.starts_with?(value, "\"") and String.ends_with?(value, "\"") and byte_size(value) >= 2 do
-      {:ok, String.slice(value, 1, String.length(value) - 2)}
-    else
-      {:error, "expected a quoted string"}
+    case value do
+      <<"\"", rest::binary>> ->
+        if String.ends_with?(rest, "\"") do
+          inner = binary_part(rest, 0, byte_size(rest) - 1)
+          decode_chars(inner, [])
+        else
+          {:error, "unterminated quoted string"}
+        end
+
+      _ ->
+        {:error, "expected a quoted string"}
     end
   end
+
+  defp decode_chars(<<>>, acc), do: {:ok, acc |> Enum.reverse() |> IO.iodata_to_binary()}
+  defp decode_chars(<<?\\, ?n, rest::binary>>, acc), do: decode_chars(rest, ["\n" | acc])
+  defp decode_chars(<<?\\, ?t, rest::binary>>, acc), do: decode_chars(rest, ["\t" | acc])
+  defp decode_chars(<<?\\, ?r, rest::binary>>, acc), do: decode_chars(rest, ["\r" | acc])
+  defp decode_chars(<<?\\, ?", rest::binary>>, acc), do: decode_chars(rest, ["\"" | acc])
+  defp decode_chars(<<?\\, ?\\, rest::binary>>, acc), do: decode_chars(rest, ["\\" | acc])
+  defp decode_chars(<<?\\, c::utf8, rest::binary>>, acc), do: decode_chars(rest, [<<c::utf8>> | acc])
+  defp decode_chars(<<c::utf8, rest::binary>>, acc), do: decode_chars(rest, [<<c::utf8>> | acc])
 end
