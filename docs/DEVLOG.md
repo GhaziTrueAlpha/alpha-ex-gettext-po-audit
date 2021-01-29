@@ -9,3 +9,6 @@
 ## v0.5.0 — 2020-07-16
 - capture Decode PO escapes and append quoted continuation lines implementation notes in DEVLOG
 
+## v0.7.0 — 2021-01-29
+- prepare Support plural forms, msgctxt scopes, flags, and references implementation notes in DEVLOG
+
