@@ -2,41 +2,125 @@ defmodule PoAudit do
   @moduledoc false
 
   def parse(content) do
-    state = %{entries: [], current: nil, last_field: nil, errors: []}
+    state = %{
+      entries: [],
+      current: nil,
+      last_field: nil,
+      errors: [],
+      header: %{},
+      nplurals: 2
+    }
 
     state =
       content
       |> String.replace("\r\n", "\n")
+      |> String.replace("\r", "\n")
       |> String.split("\n")
       |> Enum.with_index(1)
       |> Enum.reduce(state, fn {raw, idx}, st -> parse_line(String.trim(raw), idx, st) end)
       |> flush_entry()
+      |> finish()
 
-    %{entries: Enum.reverse(state.entries), errors: Enum.reverse(state.errors)}
+    %{entries: state.entries, errors: state.errors, header: state.header, nplurals: state.nplurals}
+  end
+
+  defp finish(state) do
+    %{state | entries: Enum.reverse(state.entries), errors: Enum.reverse(state.errors)}
   end
 
   defp blank_entry(line) do
-    %{line: line, msgid: "", msgstr: nil, has_msgid: false}
+    %{
+      line: line,
+      msgctxt: nil,
+      msgid: "",
+      msgid_plural: nil,
+      msgstr: nil,
+      msgstr_plural: %{},
+      flags: [],
+      references: [],
+      has_msgid: false
+    }
   end
 
   defp parse_line("", _idx, st), do: flush_entry(st)
-  defp parse_line("#" <> _, _idx, st), do: st
+  defp parse_line("#~" <> _, _idx, st), do: st
 
-  defp parse_line("\"" <> _ = line, idx, st) do
+  defp parse_line("#," <> flags, idx, st) do
+    parsed =
+      flags
+      |> String.split(",")
+      |> Enum.map(&String.trim/1)
+      |> Enum.reject(&(&1 == ""))
+
+    current = st.current || blank_entry(idx)
+    %{st | current: %{current | flags: current.flags ++ parsed}}
+  end
+
+  defp parse_line("#:" <> refs, idx, st) do
+    parsed = String.split(refs, ~r/\s+/, trim: true)
+    current = st.current || blank_entry(idx)
+    %{st | current: %{current | references: current.references ++ parsed}}
+  end
+
+  defp parse_line("#" <> _, _idx, st), do: st
+  defp parse_line("\"" <> _ = line, idx, st), do: add_continuation(st, idx, line)
+
+  defp parse_line(line, idx, st) do
+    cond do
+      String.starts_with?(line, "msgstr[") ->
+        case Regex.run(~r/^msgstr\[(\d+)\]\s+(.*)$/, line) do
+          [_, digits, raw] -> set_field(st, idx, {:plural, String.to_integer(digits)}, raw)
+          _ -> %{add_error(st, idx, "malformed plural directive: " <> line) | last_field: nil}
+        end
+
+      String.starts_with?(line, "msgid_plural ") ->
+        set_field(st, idx, :msgid_plural, after_prefix(line, "msgid_plural "))
+
+      String.starts_with?(line, "msgid ") ->
+        st = flush_if_msgid(st, idx)
+        set_field(st, idx, :msgid, after_prefix(line, "msgid "))
+
+      String.starts_with?(line, "msgctxt ") ->
+        st = flush_if_msgid(st, idx)
+        set_field(st, idx, :msgctxt, after_prefix(line, "msgctxt "))
+
+      String.starts_with?(line, "msgstr ") ->
+        set_field(st, idx, :msgstr, after_prefix(line, "msgstr "))
+
+      true ->
+        %{add_error(st, idx, "unrecognized directive: " <> line) | last_field: nil}
+    end
+  end
+
+  defp set_field(st, idx, field, raw) do
+    case decode_quoted(raw) do
+      {:ok, value} ->
+        current = st.current || blank_entry(idx)
+        %{st | current: apply_field(current, field, value, idx), last_field: field}
+
+      {:error, reason} ->
+        %{add_error(st, idx, reason) | last_field: nil}
+    end
+  end
+
+  defp apply_field(entry, :msgctxt, value, _idx), do: %{entry | msgctxt: value}
+  defp apply_field(entry, :msgid, value, idx), do: %{entry | msgid: value, has_msgid: true, line: idx}
+  defp apply_field(entry, :msgid_plural, value, _idx), do: %{entry | msgid_plural: value}
+  defp apply_field(entry, :msgstr, value, _idx), do: %{entry | msgstr: value}
+
+  defp apply_field(entry, {:plural, index}, value, _idx) do
+    %{entry | msgstr_plural: Map.put(entry.msgstr_plural, index, value)}
+  end
+
+  defp add_continuation(st, idx, line) do
     case decode_quoted(line) do
       {:ok, text} ->
         cond do
           st.current == nil or st.last_field == nil ->
             add_error(st, idx, "continuation line without a preceding directive")
 
-          st.last_field == :msgid ->
-            %{st | current: %{st.current | msgid: st.current.msgid <> text}}
-
-          st.last_field == :msgstr ->
-            %{st | current: %{st.current | msgstr: (st.current.msgstr || "") <> text}}
-
           true ->
-            add_error(st, idx, "continuation line has no target field")
+            %{st | current: append_field(st.current, st.last_field, text)}
         end
 
       {:error, reason} ->
@@ -44,33 +128,13 @@ defmodule PoAudit do
     end
   end
 
-  defp parse_line(line, idx, st) do
-    cond do
-      String.starts_with?(line, "msgid ") ->
-        st = flush_if_msgid(st, idx)
+  defp append_field(entry, :msgctxt, text), do: %{entry | msgctxt: (entry.msgctxt || "") <> text}
+  defp append_field(entry, :msgid, text), do: %{entry | msgid: entry.msgid <> text}
+  defp append_field(entry, :msgid_plural, text), do: %{entry | msgid_plural: (entry.msgid_plural || "") <> text}
+  defp append_field(entry, :msgstr, text), do: %{entry | msgstr: (entry.msgstr || "") <> text}
 
-        case decode_quoted(after_prefix(line, "msgid ")) do
-          {:ok, value} ->
-            current = st.current || blank_entry(idx)
-            %{st | current: %{current | msgid: value, has_msgid: true, line: idx}, last_field: :msgid}
-
-          {:error, reason} ->
-            %{add_error(st, idx, reason) | last_field: nil}
-        end
-
-      String.starts_with?(line, "msgstr ") ->
-        case decode_quoted(after_prefix(line, "msgstr ")) do
-          {:ok, value} ->
-            current = st.current || blank_entry(idx)
-            %{st | current: %{current | msgstr: value}, last_field: :msgstr}
-
-          {:error, reason} ->
-            %{add_error(st, idx, reason) | last_field: nil}
-        end
-
-      true ->
-        %{add_error(st, idx, "unrecognized directive: " <> line) | last_field: nil}
-    end
+  defp append_field(entry, {:plural, index}, text) do
+    %{entry | msgstr_plural: Map.update(entry.msgstr_plural, index, text, &(&1 <> text))}
   end
 
   defp flush_if_msgid(%{current: %{has_msgid: true}} = st, idx) do
@@ -78,15 +142,35 @@ defmodule PoAudit do
     %{st | current: blank_entry(idx)}
   end
 
-  defp flush_if_msgid(st, _idx), do: st
+  defp flush_if_msgid(st, idx) do
+    %{st | current: st.current || blank_entry(idx)}
+  end
 
   defp flush_entry(%{current: nil} = st), do: %{st | last_field: nil}
-
   defp flush_entry(%{current: %{has_msgid: false}} = st), do: %{st | current: nil, last_field: nil}
 
   defp flush_entry(st) do
     entry = Map.delete(st.current, :has_msgid)
-    %{st | entries: [entry | st.entries], current: nil, last_field: nil}
+
+    if header_entry?(entry) do
+      header = merge_header(st.header, entry.msgstr || "")
+      %{st | header: header, nplurals: 2, current: nil, last_field: nil}
+    else
+      %{st | entries: [entry | st.entries], current: nil, last_field: nil}
+    end
+  end
+
+  defp header_entry?(entry), do: entry.msgid == "" and entry.msgctxt == nil
+
+  defp merge_header(header, msgstr) do
+    msgstr
+    |> String.split("\n", trim: true)
+    |> Enum.reduce(header, fn line, acc ->
+      case String.split(line, ":", parts: 2) do
+        [key, value] -> Map.put(acc, String.trim(key), String.trim(value))
+        _ -> acc
+      end
+    end)
   end
 
   defp add_error(st, idx, message) do

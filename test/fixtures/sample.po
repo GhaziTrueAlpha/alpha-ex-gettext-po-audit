@@ -1,5 +1,18 @@
+msgid ""
+msgstr ""
+"Language: fr\n"
+
+#: lib/greeting.ex:3
 msgid "Hello"
 msgstr "Bonjour"
 
-msgid "Goodbye"
-msgstr ""
+#: lib/files.ex:12
+msgid "One file"
+msgid_plural "%{count} files"
+msgstr[0] "Un fichier"
+msgstr[1] "%{count} fichiers"
+
+#: lib/menu.ex:7
+msgctxt "menu"
+msgid "Open"
+msgstr "Ouvrir"
