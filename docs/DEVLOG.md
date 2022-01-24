@@ -15,3 +15,6 @@
 ## v0.8.0 — 2021-02-06
 - polish Support plural forms, msgctxt scopes, flags, and references implementation notes in DEVLOG
 
+## v0.11.0 — 2022-01-24
+- review Compare interpolation placeholders across source and translations implementation notes in DEVLOG
+
