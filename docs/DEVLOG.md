@@ -18,3 +18,6 @@
 ## v0.11.0 — 2022-01-24
 - review Compare interpolation placeholders across source and translations implementation notes in DEVLOG
 
+## v0.12.0 — 2022-02-08
+- summarize Compare interpolation placeholders across source and translations implementation notes in DEVLOG
+
