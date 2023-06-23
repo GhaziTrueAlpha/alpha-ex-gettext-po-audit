@@ -1,6 +1,8 @@
 defmodule PoAudit.Audit do
   @moduledoc false
 
+  @placeholder_regex ~r/%(?:\{[A-Za-z0-9_]+\}|(?:\d+\$)?[-+0# ]*\d*(?:\.\d+)?[sdif])/
+
   def audit(parsed) do
     parse_issues =
       Enum.map(parsed.errors, fn err ->
@@ -9,6 +11,15 @@ defmodule PoAudit.Audit do
 
     entry_issues = Enum.flat_map(parsed.entries, fn entry -> entry_issues(entry, parsed.nplurals) end)
     (parse_issues ++ entry_issues) |> Enum.sort_by(fn issue -> {issue.line, issue.rule} end)
+  end
+
+  def placeholders(text) do
+    cleaned = String.replace(text, "%%", "")
+
+    @placeholder_regex
+    |> Regex.scan(cleaned)
+    |> List.flatten()
+    |> MapSet.new()
   end
 
   defp entry_issues(entry, nplurals) do
@@ -21,7 +32,7 @@ defmodule PoAudit.Audit do
 
     translation =
       if entry.msgid_plural == nil do
-        missing_translation_issues(entry)
+        singular_issues(entry)
       else
         plural_form_issues(entry, nplurals)
       end
@@ -29,13 +40,13 @@ defmodule PoAudit.Audit do
     fuzzy ++ translation
   end
 
-  defp missing_translation_issues(entry) do
+  defp singular_issues(entry) do
     translation = entry.msgstr || ""
 
     if String.trim(translation) == "" do
       [issue(entry, :error, "missing-translation", "missing translation")]
     else
-      []
+      placeholder_issues(entry, [translation], [entry.msgid], nil)
     end
   end
 
@@ -56,7 +67,59 @@ defmodule PoAudit.Audit do
         issue(entry, :error, "plural-forms", "unexpected plural form msgstr[#{index}] (nplurals=#{nplurals})")
       end)
 
-    missing ++ extra
+    mismatches =
+      Enum.flat_map(expected, fn index ->
+        translation = Map.get(entry.msgstr_plural, index, "")
+        source = if index == 0, do: entry.msgid, else: entry.msgid_plural || entry.msgid
+
+        if String.trim(translation) == "" do
+          []
+        else
+          placeholder_issues(entry, [translation], [source], "msgstr[#{index}]")
+        end
+      end)
+
+    missing ++ extra ++ mismatches
+  end
+
+  defp placeholder_issues(entry, translations, sources, label) do
+    source_placeholders =
+      sources
+      |> Enum.flat_map(&MapSet.to_list(placeholders(&1)))
+      |> MapSet.new()
+
+    Enum.flat_map(translations, fn translation ->
+      target_placeholders = placeholders(translation)
+
+      if MapSet.equal?(source_placeholders, target_placeholders) do
+        []
+      else
+        missing =
+          source_placeholders
+          |> MapSet.difference(target_placeholders)
+          |> MapSet.to_list()
+          |> Enum.sort()
+          |> Enum.join(", ")
+
+        extra =
+          target_placeholders
+          |> MapSet.difference(source_placeholders)
+          |> MapSet.to_list()
+          |> Enum.sort()
+          |> Enum.join(", ")
+
+        details =
+          [
+            if(missing != "", do: "missing " <> missing),
+            if(extra != "", do: "extra " <> extra)
+          ]
+          |> Enum.reject(&(&1 == nil))
+          |> Enum.join("; ")
+
+        suffix = if label == nil, do: "", else: " in " <> label
+        [issue(entry, :error, "placeholder-mismatch", "placeholder mismatch" <> suffix <> ": " <> details)]
+      end
+    end)
   end
 
   defp issue(entry, severity, rule, message) do
