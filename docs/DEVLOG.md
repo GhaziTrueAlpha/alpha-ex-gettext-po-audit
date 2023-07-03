@@ -21,3 +21,6 @@
 ## v0.12.0 — 2022-02-08
 - summarize Compare interpolation placeholders across source and translations implementation notes in DEVLOG
 
+## v0.14.0 — 2023-07-03
+- expand Add text and JSON reporters with CI exit codes implementation notes in DEVLOG
+
