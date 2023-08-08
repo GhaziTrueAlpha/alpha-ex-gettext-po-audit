@@ -22,6 +22,51 @@ defmodule PoAudit.Audit do
     |> MapSet.new()
   end
 
+  def format_text(issues, source) do
+    lines =
+      Enum.map(issues, fn issue ->
+        "#{source}:#{issue.line}: #{issue.severity}: #{issue.rule}: #{issue.message}"
+      end)
+
+    if lines == [], do: "", else: Enum.join(lines, "\n") <> "\n"
+  end
+
+  def summary(issues) do
+    errors = Enum.count(issues, &(&1.severity == :error))
+    %{errors: errors, warnings: length(issues) - errors}
+  end
+
+  def format_json(results) do
+    payload = %{
+      "ok" => Enum.all?(results, fn result -> Enum.all?(result.issues, &(&1.severity != :error)) end),
+      "files" =>
+        Enum.map(results, fn result ->
+          %{"file" => result.file, "issues" => Enum.map(result.issues, &issue_to_map/1)}
+        end)
+    }
+
+    json_encode(payload) <> "\n"
+  end
+
+  def json_encode(value) do
+    cond do
+      is_nil(value) -> "null"
+      is_boolean(value) -> Atom.to_string(value)
+      is_integer(value) -> Integer.to_string(value)
+      is_binary(value) -> json_string(value)
+      is_list(value) -> "[" <> Enum.map_join(value, ",", &json_encode/1) <> "]"
+      is_map(value) ->
+        entries =
+          value
+          |> Map.to_list()
+          |> Enum.sort_by(fn {key, _item} -> to_string(key) end)
+          |> Enum.map(fn {key, item} -> json_string(to_string(key)) <> ":" <> json_encode(item) end)
+
+        "{" <> Enum.join(entries, ",") <> "}"
+      true -> "null"
+    end
+  end
+
   defp entry_issues(entry, nplurals) do
     fuzzy =
       if "fuzzy" in entry.flags do
@@ -120,6 +165,27 @@ defmodule PoAudit.Audit do
         [issue(entry, :error, "placeholder-mismatch", "placeholder mismatch" <> suffix <> ": " <> details)]
       end
     end)
+  end
+
+  defp issue_to_map(issue) do
+    %{
+      "line" => issue.line,
+      "severity" => Atom.to_string(issue.severity),
+      "rule" => issue.rule,
+      "message" => issue.message
+    }
+  end
+
+  defp json_string(value) do
+    escaped =
+      value
+      |> String.replace("\\", "\\\\")
+      |> String.replace("\"", "\\\"")
+      |> String.replace("\n", "\\n")
+      |> String.replace("\r", "\\r")
+      |> String.replace("\t", "\\t")
+
+    "\"" <> escaped <> "\""
   end
 
   defp issue(entry, severity, rule, message) do
