@@ -10,7 +10,10 @@ defmodule PoAudit.Audit do
       end)
 
     entry_issues = Enum.flat_map(parsed.entries, fn entry -> entry_issues(entry, parsed.nplurals) end)
-    (parse_issues ++ entry_issues) |> Enum.sort_by(fn issue -> {issue.line, issue.rule} end)
+    duplicate_issues = duplicate_issues(parsed.entries)
+
+    (parse_issues ++ entry_issues ++ duplicate_issues)
+    |> Enum.sort_by(fn issue -> {issue.line, issue.rule} end)
   end
 
   def placeholders(text) do
@@ -65,6 +68,26 @@ defmodule PoAudit.Audit do
         "{" <> Enum.join(entries, ",") <> "}"
       true -> "null"
     end
+  end
+
+  defp duplicate_issues(entries) do
+    {issues, _seen} =
+      entries
+      |> Enum.sort_by(& &1.line)
+      |> Enum.reduce({[], %{}}, fn entry, {acc, seen} ->
+        key = {entry.msgctxt, entry.msgid}
+
+        case Map.fetch(seen, key) do
+          {:ok, first_line} ->
+            message = "duplicate msgid #{inspect(entry.msgid)} (first defined at line #{first_line})"
+            {[issue(entry, :error, "duplicate-msgid", message) | acc], seen}
+
+          :error ->
+            {acc, Map.put(seen, key, entry.line)}
+        end
+      end)
+
+    Enum.reverse(issues)
   end
 
   defp entry_issues(entry, nplurals) do
