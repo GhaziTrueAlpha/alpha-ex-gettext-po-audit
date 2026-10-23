@@ -154,7 +154,20 @@ defmodule PoAudit do
 
     if header_entry?(entry) do
       header = merge_header(st.header, entry.msgstr || "")
-      %{st | header: header, nplurals: 2, current: nil, last_field: nil}
+
+      case nplurals_from(header, st.nplurals) do
+        {:ok, nplurals} ->
+          %{st | header: header, nplurals: nplurals, current: nil, last_field: nil}
+
+        {:error, message} ->
+          %{
+            st
+            | header: header,
+              errors: [%{line: entry.line, message: message} | st.errors],
+              current: nil,
+              last_field: nil
+          }
+      end
     else
       %{st | entries: [entry | st.entries], current: nil, last_field: nil}
     end
@@ -171,6 +184,28 @@ defmodule PoAudit do
         _ -> acc
       end
     end)
+  end
+
+  defp nplurals_from(header, default) do
+    case Map.get(header, "Plural-Forms") do
+      nil ->
+        {:ok, default}
+
+      value ->
+        case Regex.run(~r/nplurals\s*=\s*(\d+)/, value) do
+          [_, digits] ->
+            nplurals = String.to_integer(digits)
+
+            if nplurals >= 1 and nplurals <= 6 do
+              {:ok, nplurals}
+            else
+              {:error, "Plural-Forms nplurals must be between 1 and 6"}
+            end
+
+          _ ->
+            {:error, "Plural-Forms header is missing nplurals"}
+        end
+    end
   end
 
   defp add_error(st, idx, message) do

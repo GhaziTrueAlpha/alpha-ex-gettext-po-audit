@@ -1,6 +1,7 @@
 msgid ""
 msgstr ""
 "Language: fr\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
 #: lib/greeting.ex:3
 msgid "Hello"
@@ -16,3 +17,8 @@ msgstr[1] "%{count} fichiers"
 msgctxt "menu"
 msgid "Open"
 msgstr "Ouvrir"
+
+#: lib/save.ex:4
+#, fuzzy
+msgid "Save"
+msgstr "Enregistrer"

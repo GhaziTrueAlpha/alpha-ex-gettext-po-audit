@@ -6,6 +6,7 @@ defmodule PoAuditTest do
   msgid ""
   msgstr ""
   "Language: fr\\n"
+  "Plural-Forms: nplurals=3; plural=(n > 1);\\n"
 
   #: lib/greeting.ex:3
   msgid "Hello"
@@ -19,6 +20,7 @@ defmodule PoAuditTest do
   msgid_plural "%{count} files"
   msgstr[0] "Un fichier"
   msgstr[1] "%{count} fichiers"
+  msgstr[2] "%{total} fichiers"
 
   msgctxt "menu"
   msgid "Open"
@@ -31,6 +33,7 @@ defmodule PoAuditTest do
   test "parses header, context, plurals, flags, and references" do
     parsed = PoAudit.parse(@sample)
     assert parsed.errors == []
+    assert parsed.nplurals == 3
     assert parsed.header["Language"] == "fr"
     assert length(parsed.entries) == 5
 
@@ -45,7 +48,39 @@ defmodule PoAuditTest do
   test "reports fuzzy flags and placeholder mismatches" do
     issues = @sample |> PoAudit.parse() |> Audit.audit()
     assert Enum.any?(issues, &(&1.rule == "fuzzy" and &1.severity == :warning))
-    assert Enum.count(issues, &(&1.rule == "placeholder-mismatch")) == 1
+    assert Enum.count(issues, &(&1.rule == "placeholder-mismatch")) == 2
+  end
+
+  test "enforces nplurals from the Plural-Forms header" do
+    po = """
+    msgid ""
+    msgstr ""
+    "Plural-Forms: nplurals=3; plural=(n > 1);\\n"
+
+    msgid "One"
+    msgid_plural "Many"
+    msgstr[0] "Un"
+    msgstr[1] "Plusieurs"
+    """
+
+    issues = po |> PoAudit.parse() |> Audit.audit()
+    plural_issues = Enum.filter(issues, &(&1.rule == "plural-forms"))
+    assert length(plural_issues) == 1
+    assert hd(plural_issues).message =~ "msgstr[2]"
+  end
+
+  test "rejects out-of-range nplurals headers" do
+    po = """
+    msgid ""
+    msgstr ""
+    "Plural-Forms: nplurals=0; plural=n;\\n"
+
+    msgid "Hello"
+    msgstr "Bonjour"
+    """
+
+    parsed = PoAudit.parse(po)
+    assert Enum.any?(parsed.errors, &(&1.message =~ "between 1 and 6"))
   end
 
   test "detects missing translations and scoped duplicate msgids" do
@@ -64,19 +99,6 @@ defmodule PoAuditTest do
     issues = po |> PoAudit.parse() |> Audit.audit()
     assert Enum.any?(issues, &(&1.rule == "missing-translation"))
     assert Enum.count(issues, &(&1.rule == "duplicate-msgid")) == 1
-  end
-
-  test "reports missing plural forms for default nplurals" do
-    po = """
-    msgid "One file"
-    msgid_plural "Many files"
-    msgstr[0] "Un fichier"
-    """
-
-    issues = po |> PoAudit.parse() |> Audit.audit()
-    plural_issues = Enum.filter(issues, &(&1.rule == "plural-forms"))
-    assert length(plural_issues) == 1
-    assert hd(plural_issues).message =~ "msgstr[1]"
   end
 
   test "decodes continuations and escapes" do
