@@ -4,15 +4,15 @@
 
 **Stack:** Elixir
 
-**Status:** v0.16.0 development checkpoint (2023-08-10)
+**Status:** v0.20.0 development checkpoint (2026-10-31)
 
 ## Recent checkpoints
-- v0.11.0 (2022-01-24): review Compare interpolation placeholders across source and translations implementation notes in DEVLOG
-- v0.12.0 (2022-02-08): summarize Compare interpolation placeholders across source and translations implementation notes in DEVLOG
-- v0.13.0 (2023-06-23): Compare interpolation placeholders across source and translations
-- v0.14.0 (2023-07-03): expand Add text and JSON reporters with CI exit codes implementation notes in DEVLOG
 - v0.15.0 (2023-08-08): Add text and JSON reporters with CI exit codes
 - v0.16.0 (2023-08-10): expand Detect duplicate msgids within identical msgctxt scopes implementation notes in DEVLOG
+- v0.17.0 (2025-07-10): Detect duplicate msgids within identical msgctxt scopes
+- v0.18.0 (2026-09-05): Add ExUnit coverage for PO parsing and audit findings
+- v0.19.0 (2026-10-23): Read nplurals from Plural-Forms and enforce the configured count
+- v0.20.0 (2026-10-31): refine Reject unknown escapes and malformed directives with line diagnostics implementation notes in DEVLOG
 
 ## Next milestone
-- v0.17.0: Detect duplicate msgids within identical msgctxt scopes
+- v0.21.0: Reject unknown escapes and malformed directives with line diagnostics

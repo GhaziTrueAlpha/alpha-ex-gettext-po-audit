@@ -27,3 +27,6 @@
 ## v0.16.0 — 2023-08-10
 - expand Detect duplicate msgids within identical msgctxt scopes implementation notes in DEVLOG
 
+## v0.20.0 — 2026-10-31
+- refine Reject unknown escapes and malformed directives with line diagnostics implementation notes in DEVLOG
+
