@@ -239,6 +239,11 @@ defmodule PoAudit do
   defp decode_chars(<<?\\, ?r, rest::binary>>, acc), do: decode_chars(rest, ["\r" | acc])
   defp decode_chars(<<?\\, ?", rest::binary>>, acc), do: decode_chars(rest, ["\"" | acc])
   defp decode_chars(<<?\\, ?\\, rest::binary>>, acc), do: decode_chars(rest, ["\\" | acc])
-  defp decode_chars(<<?\\, c::utf8, rest::binary>>, acc), do: decode_chars(rest, [<<c::utf8>> | acc])
+  defp decode_chars(<<?\\>>, _acc), do: {:error, "trailing backslash in quoted string"}
+
+  defp decode_chars(<<?\\, c::utf8, _rest::binary>>, _acc) do
+    {:error, "unsupported escape \\" <> <<c::utf8>>}
+  end
+
   defp decode_chars(<<c::utf8, rest::binary>>, acc), do: decode_chars(rest, [<<c::utf8>> | acc])
 end

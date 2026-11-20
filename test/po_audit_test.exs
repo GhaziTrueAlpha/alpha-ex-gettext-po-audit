@@ -114,6 +114,13 @@ defmodule PoAuditTest do
     assert entry.msgstr == "Bonjour le monde\n"
   end
 
+  test "rejects unknown escapes and malformed plural directives" do
+    po = "msgid \"bad \\q\"\nmsgstr \"x\"\n\nmsgstr[zero] \"x\"\n"
+    parsed = PoAudit.parse(po)
+    assert Enum.count(parsed.errors, &(&1.message =~ "unsupported escape")) == 1
+    assert Enum.count(parsed.errors, &(&1.message =~ "malformed plural directive")) == 1
+  end
+
   test "handles percent placeholders and literal percent signs" do
     refute MapSet.equal?(Audit.placeholders("%{count} files for %s"), Audit.placeholders("%{count} fichiers"))
     assert MapSet.equal?(Audit.placeholders("100%% of %{name}"), Audit.placeholders("%{name}"))
