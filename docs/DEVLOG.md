@@ -30,3 +30,6 @@
 ## v0.20.0 — 2026-10-31
 - refine Reject unknown escapes and malformed directives with line diagnostics implementation notes in DEVLOG
 
+## v0.22.0 — 2026-11-27
+- tighten Finalize strict CI mode and escript packaging for release implementation notes in DEVLOG
+
