@@ -2,7 +2,7 @@ defmodule PoAudit.CLI do
   @moduledoc false
   alias PoAudit.Audit
 
-  @switches [json: :boolean, help: :boolean]
+  @switches [strict: :boolean, json: :boolean, help: :boolean]
 
   def main(args) do
     {output, code} = run(args)
@@ -31,6 +31,8 @@ defmodule PoAudit.CLI do
             {error("cannot read #{file}: #{message}"), 2}
 
           nil ->
+            strict = opts[:strict] == true
+
             output =
               if opts[:json] do
                 Audit.format_json(results)
@@ -38,12 +40,13 @@ defmodule PoAudit.CLI do
                 issues = Enum.flat_map(results, & &1.issues)
                 counts = Audit.summary(issues)
                 detail = Enum.map_join(results, "", fn result -> Audit.format_text(result.issues, result.file) end)
+                mode = if strict, do: " (strict)", else: ""
 
                 detail <>
-                  "Summary: #{length(results)} file(s), #{counts.errors} error(s), #{counts.warnings} warning(s)\n"
+                  "Summary: #{length(results)} file(s), #{counts.errors} error(s), #{counts.warnings} warning(s)#{mode}\n"
               end
 
-            {output, exit_code(results)}
+            {output, exit_code(results, strict)}
         end
     end
   end
@@ -58,9 +61,11 @@ defmodule PoAudit.CLI do
     end
   end
 
-  defp exit_code(results) do
+  defp exit_code(results, strict) do
     issues = Enum.flat_map(results, & &1.issues)
-    if Enum.any?(issues, &(&1.severity == :error)), do: 1, else: 0
+    errors = Enum.count(issues, &(&1.severity == :error))
+    warnings = length(issues) - errors
+    if errors > 0 or (strict and warnings > 0), do: 1, else: 0
   end
 
   defp error(message), do: "error: " <> message <> "\n"
@@ -69,17 +74,18 @@ defmodule PoAudit.CLI do
     """
     po-audit - lint Gettext .po catalogs before shipping translations
 
-    Usage: po_audit [--json] FILE...
+    Usage: po_audit [--json] [--strict] FILE...
 
     Checks:
       missing translations, fuzzy flags, plural form completeness,
-      interpolation placeholder parity, and malformed PO syntax
+      interpolation placeholder parity, duplicate msgids, and malformed PO syntax
 
     Options:
       --json      emit a JSON report with per-file issues
+      --strict    treat warnings (fuzzy entries) as failures
       --help      show this help
 
-    Exit codes: 0 clean, 1 errors, 2 usage or read error
+    Exit codes: 0 clean, 1 errors or strict warnings, 2 usage or read error
     """
   end
 end
